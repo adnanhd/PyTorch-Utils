@@ -16,7 +16,7 @@ torch.backends.cudnn.benchmark = True
 
 
 class Pipeline(object):
-    from utils.params import TrainerArguments
+    from utils.params import HParams
     from typing import Optional, Union
     def __init__(self, 
             save_path: Optional[str]="checkpoints",
@@ -25,10 +25,10 @@ class Pipeline(object):
 
         self.trainer = None
         self.metrics = dict()
-        self.tparams = self.TrainerArguments(**kwargs)
+        self.hparams = self.HParams(**kwargs)
         self.generator = utils.generators.HTMLGenerator(
             project=save_path, 
-            fname=self.tparams.experiment, 
+            fname=self.hparams.experiment, 
             main_page=True)
 
     def compile(self, 
@@ -41,20 +41,21 @@ class Pipeline(object):
         if model_path is None:
             model_path = self.generator.parent
 
-        hparam = utils.params.HParams(model_path=model_path, **kwargs)
-        print(hparam, self.tparams)
+        #hparam = utils.params.HParams(model_path=model_path, **kwargs)
+        hparam = self.hparams.dict
+        hparam.update(kwargs)
         self.trainer = utils.trainer.Trainer(
                 model=model, 
                 loss=loss, 
                 optim=torch.optim.Adam(
                     model.parameters(), 
-                    lr=self.tparams.learn_rate, 
-                    weight_decay=self.tparams.weight_decay),
-                **vars(hparam), **vars(self.tparams))
+                    lr=hparam['learn_rate'], 
+                    weight_decay=hparam['weight_decay']),
+                    **hparam)
 
         self.metrics.update(metrics)
         self.generator.doc.body.add(self.generator.tags.h2("Hyper Parameters"))
-        self.generator.doc.body.add(self.generator.tags.pre(str(self.tparams)))
+        self.generator.doc.body.add(self.generator.tags.pre(str(self.hparams)))
         self.generator.doc.body.add(self.generator.tags.h2("Compile"))
         self.generator(self.trainer.model, self.trainer.loss_func)
 
@@ -62,7 +63,7 @@ class Pipeline(object):
         fig = utils.generators.FigureGenerator(1, project=self.generator.parent)
 
         train_loader = train_dataset.dataloader(train=True,
-                                                batch_size=self.tparams.batch_size)
+                                                batch_size=self.hparams.batch_size)
 
         if valid_dataset is None:
             valid_loader = None
@@ -70,14 +71,18 @@ class Pipeline(object):
             valid_loader = valid_dataset.dataloader(
                 batch_size=1, train=False)
 
-        metrics.update(self.metrics)
-        kwargs.update(vars(self.tparams))
-        df = self.trainer.fit(epochs=self.tparams.num_epochs,
+        hparam = self.hparams.dict
+        hparam.update(kwargs)
+
+        metric_dict = self.metrics
+        metric_dict.update(metrics)
+
+        df = self.trainer.fit(epochs=self.hparams.num_epochs,
                     train_dataset=train_loader,
                     valid_dataset=valid_loader,
                     callbacks=callbacks,
-                    metrics=metrics, 
-                    **kwargs)  # print and save logs
+                    metrics=metric_dict, 
+                    **hparam)  # print and save logs
 
         fig[0] = utils.generators.FigureGenerator.Semilogy(df)
         self.generator.doc.body.add(self.generator.tags.h2("Training"))
@@ -93,7 +98,7 @@ class Pipeline(object):
             batch_size=1, train=False)
 
         metrics.update(self.metrics)
-        kwargs.update(vars(self.tparams))
+        kwargs.update(vars(self.hparams))
         df = self.trainer.evaluate(
                 test_dataset=test_loader,
                 callbacks=callbacks,
@@ -109,7 +114,7 @@ class Pipeline(object):
 
     def log(self, fname=None): # 
         if fname is None:
-            fname = os.path.join(self.generator.parent, f".{self.tparams.experiment}_runtimeinfo.log")
+            fname = os.path.join(self.generator.parent, f".{self.hparams.experiment}_runtimeinfo.log")
 
         with open(fname, 'w') as text_file:
             print('Memory Loc.:  ', self.trainer.device, file=text_file)
@@ -121,7 +126,7 @@ class Pipeline(object):
                 0)/1024**2, 1), 'MB', file=text_file)
 
         
-        if self.tparams.mode in ('train', 'both'):        
-            with open(os.path.join(self.generator.parent, f".{self.tparams.experiment}_hparams.json") ,'w') as j:
-                streamed_hparams = {key: str(value) for key, value in vars(self.tparams).items()}
+        if self.hparams.mode in ('train', 'both'):        
+            with open(os.path.join(self.generator.parent, f".{self.hparams.experiment}_hparams.json") ,'w') as j:
+                streamed_hparams = {key: str(value) for key, value in vars(self.hparams).items()}
                 json.dump(streamed_hparams, j, indent=2, sort_keys=True) 

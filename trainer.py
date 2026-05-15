@@ -40,7 +40,8 @@ class Trainer:
         if path is None or os.path.isdir(path):
             path = os.path.join(self.model_path if path is None else path, 
                                 f'{self.model_name}.ckpt')
-            
+        
+        print(best_metric)
         if best_metric is None or os.path.isdir(path) and \
                 best_metric < torch.load(path).get('best_metric', float('Inf')):
             state = {
@@ -67,8 +68,8 @@ class Trainer:
         if not os.path.isdir(path):
             path = os.path.split(path)[0]
 
-        if epoch is None or isinstance(epoch, bool) and epoch:
-            epoch = max(int(p.split('_')[1]) for p in os.listdir(path) if self.model_name in p)
+        """ if epoch is None or isinstance(epoch, bool) and epoch:
+            epoch = max(int(p.split('_')[1]) for p in os.listdir(path) if self.model_name in p) """
 
         path = os.path.join(path, f'{self.model_name}.ckpt')
         
@@ -102,6 +103,7 @@ class Trainer:
     def fit(self, epochs, train_dataset, 
             valid_dataset=None, 
             load_model=False,
+            best_metric=None,
             save_model=False, # save model and losses
             verbose=True, # print and save logs
             callbacks=[], 
@@ -186,6 +188,8 @@ class Trainer:
             if self._stop_iter:
                 break
         
+        df  = pd.concat((train_df.add_prefix('train_'), valid_df.add_prefix('valid_')), axis=1)
+
         for callback in callbacks:
             callback.on_training_end(self, epoch=epoch + 1,
               **train_df.iloc[epoch].add_prefix('train_'),
@@ -193,7 +197,14 @@ class Trainer:
             )
         
         if save_model:
-            self.save_checkpoint(epoch=epochs)
+            if best_metric is not None:
+                if best_metric in df.columns:
+                    best_metric = df[best_metric].iloc[-1]  
+                elif best_metric:
+                    best_metric = df['valid_loss'].iloc[-1]
+                else:
+                    best_metric = None
+            self.save_checkpoint(epoch=epochs, best_metric=best_metric)
             self.save_metrics(label='train', epoch=epochs, **train_df)
             self.save_metrics(label='valid', epoch=epochs, **valid_df)
 
